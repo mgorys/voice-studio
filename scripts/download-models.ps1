@@ -7,8 +7,8 @@ if (-not (Test-Path $venvPython)) { throw "Najpierw uruchom scripts/setup.ps1." 
 
 $lockPath = Join-Path $repoRoot "configs\models.lock.yaml"
 $lockContent = Get-Content -LiteralPath $lockPath -Raw -Encoding utf8
-$repoMatch = [regex]::Match($lockContent, '(?m)^    repo_id: "([^"]+)"$')
-$revisionMatch = [regex]::Match($lockContent, '(?m)^    revision: "([0-9a-f]{40})"$')
+$repoMatch = [regex]::Match($lockContent, '(?m)^    repo_id: "([^"]+)"\r?$')
+$revisionMatch = [regex]::Match($lockContent, '(?m)^    revision: "([0-9a-f]{40})"\r?$')
 if (-not $repoMatch.Success -or -not $revisionMatch.Success) {
     throw "Nie można odczytać przypiętego repozytorium i rewizji z configs/models.lock.yaml."
 }

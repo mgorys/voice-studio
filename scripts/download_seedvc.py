@@ -40,7 +40,7 @@ def main() -> None:
     for name, patterns in PATTERNS.items():
         spec = checkpoints[name]
         target = args.destination / name
-        print(f"Pobieranie {spec['repo_id']} ({spec['revision']}) → {name}", flush=True)
+        print(f"Pobieranie {spec['repo_id']} ({spec['revision']}) -> {name}", flush=True)
         snapshot_download(
             repo_id=spec["repo_id"],
             revision=spec["revision"],

@@ -13,7 +13,7 @@ Lokalna aplikacja webowa do syntezy polskiej mowy w VoxCPM2 oraz konwersji barwy
 W PowerShell, w katalogu repozytorium:
 
 ```powershell
-.\scripts\setup.ps1
+.\scripts\setup.ps1 -PythonExe 'C:\Python310\python.exe'
 .\scripts\download-models.ps1
 .\scripts\setup-seedvc.ps1 -PythonExe 'C:\Python310\python.exe'
 .\scripts\download-seedvc.ps1
