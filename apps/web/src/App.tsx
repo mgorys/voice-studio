@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
-  activateSeedVC,
   convertVoice,
   downloadSeedVCSample,
   generateSpeech,
@@ -20,7 +19,6 @@ interface VoiceSample {
 }
 
 const MAX_TEXT_LENGTH = 2_000
-const RECORDING_LIMIT_MS = 30_000
 
 function makeWav(samples: Float32Array, sampleRate: number): File {
   const buffer = new ArrayBuffer(44 + samples.length * 2)
@@ -78,12 +76,10 @@ function App() {
   const [result, setResult] = useState<GeneratedAudio | null>(null)
   const [generating, setGenerating] = useState(false)
   const [converting, setConverting] = useState(false)
-  const [switchingEngine, setSwitchingEngine] = useState(false)
   const [recording, setRecording] = useState(false)
   const [recordingSupported, setRecordingSupported] = useState(false)
   const recorderRef = useRef<MediaRecorder | null>(null)
   const streamRef = useRef<MediaStream | null>(null)
-  const recordTimerRef = useRef<number | null>(null)
   const selectedSample = useMemo(
     () => samples.find((sample) => sample.id === selectedSampleId)?.file ?? null,
     [samples, selectedSampleId],
@@ -99,7 +95,9 @@ function App() {
     )
     let active = true
     let timeoutId: number | null = null
+    let seedTimeoutId: number | null = null
     let completed = false
+    let seedCompleted = false
     const refresh = async () => {
       try {
         const response = await getModelStatus()
@@ -113,7 +111,18 @@ function App() {
       }
       if (active && !completed) timeoutId = window.setTimeout(() => { void refresh() }, 2_000)
     }
+    const refreshSeed = async () => {
+      try {
+        const response = await getSeedVCStatus()
+        if (active) setSeedStatus(response.data)
+        seedCompleted = response.status === 200
+      } catch (error) {
+        if (active) setApiError(error instanceof Error ? error.message : 'Błąd połączenia z API.')
+      }
+      if (active && !seedCompleted) seedTimeoutId = window.setTimeout(() => { void refreshSeed() }, 2_000)
+    }
     void refresh()
+    void refreshSeed()
     void getSeedVCSamples().then(async ({ data }) => {
       const saved = await Promise.all(data.map(async (sample) => ({
         id: sample.id,
@@ -125,7 +134,7 @@ function App() {
     return () => {
       active = false
       if (timeoutId !== null) window.clearTimeout(timeoutId)
-      if (recordTimerRef.current !== null) window.clearTimeout(recordTimerRef.current)
+      if (seedTimeoutId !== null) window.clearTimeout(seedTimeoutId)
       streamRef.current?.getTracks().forEach((track) => track.stop())
     }
   }, [])
@@ -161,23 +170,6 @@ function App() {
     }
   }
 
-  const prepareSeedVC = async () => {
-    setActionError(null)
-    setApiError(null)
-    setSwitchingEngine(true)
-    setSeedStatus({ state: 'loading', device: null, message: 'Ładuję Seed-VC na GPU. VoxCPM2 pozostaje załadowany.', error: null })
-    try {
-      setSeedStatus(await activateSeedVC())
-      setModelStatus((await getModelStatus()).data)
-    } catch (error) {
-      setActionError(error instanceof Error ? error.message : 'Nie udało się przygotować Seed-VC.')
-      void getSeedVCStatus().then(({ data }) => setSeedStatus(data)).catch(() => undefined)
-      void getModelStatus().then(({ data }) => setModelStatus(data)).catch(() => undefined)
-    } finally {
-      setSwitchingEngine(false)
-    }
-  }
-
   const handleSourceUpload = (event: React.ChangeEvent<HTMLInputElement>) => {
     setSourceAudio(event.target.files?.[0] ?? null)
     setResult(null)
@@ -208,7 +200,6 @@ function App() {
       recorder.onerror = () => setActionError('Nagrywanie nie powiodło się. Sprawdź dostęp do mikrofonu.')
       recorder.onstop = async () => {
         setRecording(false)
-        recordTimerRef.current = null
         stream.getTracks().forEach((track) => track.stop())
         streamRef.current = null
         try {
@@ -216,20 +207,17 @@ function App() {
           const sample = await saveSeedVCSample(file)
           addSample(file, sample.id, sample.filename)
         } catch {
-          setActionError('Nie udało się zapisać próbki. Spróbuj ponownie albo sprawdź format i czas nagrania (1–30 s).')
+          setActionError('Nie udało się zapisać próbki. Sprawdź format i czy nagranie trwa co najmniej 1 sekundę.')
         }
       }
       recorder.start()
       setRecording(true)
-      recordTimerRef.current = window.setTimeout(() => recorder.stop(), RECORDING_LIMIT_MS)
     } catch {
       setActionError('Brak dostępu do mikrofonu. Zezwól przeglądarce na nagrywanie albo wybierz plik audio.')
     }
   }
 
   const stopRecording = () => {
-    if (recordTimerRef.current !== null) window.clearTimeout(recordTimerRef.current)
-    recordTimerRef.current = null
     if (recorderRef.current?.state === 'recording') recorderRef.current.stop()
     setRecording(false)
   }
@@ -288,7 +276,7 @@ function App() {
       ? 'state-ready'
       : 'state-waiting'
   const canGenerate = modelStatus?.state === 'ready' && !generating && text.trim().length > 0
-  const canConvert = seedStatus?.state === 'ready' && Boolean(sourceAudio && selectedSeedSampleId) && !converting && !switchingEngine
+  const canConvert = seedStatus?.state === 'ready' && Boolean(sourceAudio && selectedSeedSampleId) && !converting
 
   return (
     <main className="app-shell">
@@ -341,15 +329,15 @@ function App() {
                 <span className="field-label">DODAJ PRÓBKĘ DO inputs/voices</span>
                 <label className="upload-box" htmlFor="reference-audio">
                   <span className="upload-icon" aria-hidden="true">↑</span>
-                  <span><strong>Wybierz plik lub nagraj głos</strong><small>WAV, FLAC, MP3, M4A, OPUS lub OGG · do 12 MB</small></span>
+                  <span><strong>Wybierz plik lub nagraj głos</strong><small>WAV lub MP3 · do 12 MB</small></span>
                   <span className="upload-arrow">↗</span>
                 </label>
-                <input id="reference-audio" className="visually-hidden" type="file" accept=".wav,.flac,.mp3,.m4a,.opus,.ogg,audio/wav,audio/flac,audio/mpeg,audio/mp4,audio/ogg,audio/opus" onChange={handleUpload} />
+                <input id="reference-audio" className="visually-hidden" type="file" accept=".wav,.mp3,audio/wav,audio/mpeg" onChange={handleUpload} />
                 {recordingSupported ? (
                   <button className="record-button" type="button" onClick={recording ? stopRecording : startRecording}>
                     <span className={recording ? 'record-dot recording' : 'record-dot'} />
                     {recording ? 'Zakończ nagranie' : 'Nagraj przez mikrofon'}
-                    <span className="soon">{recording ? 'STOP' : 'DO 30 S'}</span>
+                    <span className="soon">{recording ? 'STOP' : 'BEZ LIMITU'}</span>
                   </button>
                 ) : <small>Mikrofon wymaga bezpiecznego kontekstu i obsługi MediaRecorder.</small>}
               </div>
@@ -372,17 +360,17 @@ function App() {
 
           <form className="form-grid conversion-form" onSubmit={submitConversion}>
             <div className="field-group">
-              <label className="field-label" htmlFor="seed-source">NAGRANIE ŹRÓDŁOWE <span>AUDIO · 1–30 S · DO 40 MB</span></label>
+              <label className="field-label" htmlFor="seed-source">NAGRANIE ŹRÓDŁOWE <span>AUDIO · MIN. 1 S · DO 40 MB</span></label>
               <label className="upload-box" htmlFor="seed-source">
                 <span className="upload-icon" aria-hidden="true">↑</span>
-                <span><strong>{sourceAudio?.name ?? 'Wybierz nagranie do konwersji'}</strong><small>WAV, FLAC, MP3, M4A, OPUS lub OGG; Seed-VC sam miksuje kanały i przeskalowuje audio.</small></span>
+                <span><strong>{sourceAudio?.name ?? 'Wybierz nagranie do konwersji'}</strong><small>WAV lub MP3; audio jest konwertowane do mono 22,05 kHz.</small></span>
                 <span className="upload-arrow">↗</span>
               </label>
-              <input id="seed-source" className="visually-hidden" type="file" accept=".wav,.flac,.mp3,.m4a,.opus,.ogg,audio/wav,audio/flac,audio/mpeg,audio/mp4,audio/ogg,audio/opus" onChange={handleSourceUpload} />
+              <input id="seed-source" className="visually-hidden" type="file" accept=".wav,.mp3,audio/wav,audio/mpeg" onChange={handleSourceUpload} />
             </div>
             <div className="field-row">
               <div className="field-group">
-                <label className="field-label" htmlFor="seed-target">GŁOS DOCELOWY <span>AUDIO · 1–30 S</span></label>
+                <label className="field-label" htmlFor="seed-target">GŁOS DOCELOWY <span>AUDIO · MIN. 1 S</span></label>
                 <select id="seed-target" value={selectedSeedSampleId} onChange={(event) => setSelectedSampleId(event.target.value)}>
                   <option value="">Wybierz próbkę głosu</option>
                   {seedSamples.map((sample) => <option key={sample.id} value={sample.id}>{sample.name}</option>)}
@@ -393,25 +381,22 @@ function App() {
                 <span className="field-label">DODAJ PRÓBKĘ DO inputs/voices</span>
                 <label className="upload-box" htmlFor="seed-target-upload">
                   <span className="upload-icon" aria-hidden="true">↑</span>
-                  <span><strong>Wybierz plik lub nagraj mikrofonem</strong><small>WAV, FLAC, MP3, M4A, OPUS lub OGG · 1–30 s</small></span>
+                  <span><strong>Wybierz plik lub nagraj mikrofonem</strong><small>WAV lub MP3 · minimum 1 s</small></span>
                   <span className="upload-arrow">↗</span>
                 </label>
-                <input id="seed-target-upload" className="visually-hidden" type="file" accept=".wav,.flac,.mp3,.m4a,.opus,.ogg,audio/wav,audio/flac,audio/mpeg,audio/mp4,audio/ogg,audio/opus" onChange={handleSeedTargetUpload} />
+                <input id="seed-target-upload" className="visually-hidden" type="file" accept=".wav,.mp3,audio/wav,audio/mpeg" onChange={handleSeedTargetUpload} />
                 {recordingSupported && <button className="record-button" type="button" onClick={recording ? stopRecording : startRecording}>
                   <span className={recording ? 'record-dot recording' : 'record-dot'} />{recording ? 'Zakończ nagranie' : 'Nagraj przez mikrofon'}
-                  <span className="soon">{recording ? 'STOP' : 'DO 30 S'}</span>
+                  <span className="soon">{recording ? 'STOP' : 'BEZ LIMITU'}</span>
                 </button>}
               </div>
             </div>
             <div className="seed-engine-row">
               <span className="hint" aria-live="polite">{apiError || seedStatus?.message || 'Sprawdzam lokalny status Seed-VC…'}</span>
-              <button className="secondary-button" type="button" onClick={prepareSeedVC} disabled={switchingEngine || seedStatus?.state === 'ready'}>
-                {switchingEngine && mode === 'seedvc' ? 'Przygotowuję…' : seedStatus?.state === 'ready' ? 'Seed-VC gotowy' : 'Przygotuj Seed-VC'}
-              </button>
             </div>
             <div className="form-actions conversion-actions">
               <span className="hint">Konwersja nie wymaga transkrypcji ani tekstu.</span>
-              <button className="primary-button" type="submit" disabled={!canConvert || switchingEngine}>
+              <button className="primary-button" type="submit" disabled={!canConvert}>
                 {converting ? 'Konwertowanie…' : 'Konwertuj głos'} <span aria-hidden="true">↗</span>
               </button>
             </div>

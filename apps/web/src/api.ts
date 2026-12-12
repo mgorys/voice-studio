@@ -54,10 +54,6 @@ export function getSeedVCStatus(): Promise<ApiResponse<ModelStatus>> {
   return request<ModelStatus>('/api/seedvc/status')
 }
 
-export function activateSeedVC(): Promise<ModelStatus> {
-  return request<ModelStatus>('/api/seedvc/activate', { method: 'POST' }).then(({ data }) => data)
-}
-
 export function generateSpeech(text: string, referenceAudio: File | null): Promise<GeneratedAudio> {
   const form = new FormData()
   form.set('text', text)

@@ -83,6 +83,18 @@ def wait_for_state(runtime: ModelRuntime, state: str) -> None:
     raise AssertionError(f"runtime did not reach {state}: {runtime.status()}")
 
 
+def wait_for_seed_ready(client: TestClient) -> None:
+    deadline = time.monotonic() + 2
+    while time.monotonic() < deadline:
+        response = client.get("/api/seedvc/status")
+        if response.json()["state"] == "ready":
+            return
+        if response.json()["state"] == "error":
+            raise AssertionError(response.json()["error"])
+        time.sleep(0.01)
+    raise AssertionError(f"Seed-VC nie osiągnął stanu ready: {client.get('/api/seedvc/status').json()}")
+
+
 @pytest.fixture
 def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> TestClient:
     monkeypatch.setattr(api_module, "INPUT_ROOT", tmp_path / "inputs")
@@ -90,9 +102,10 @@ def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> TestClient:
     monkeypatch.setattr(api_module, "SAMPLE_ROOT", tmp_path / "inputs" / "voices")
     monkeypatch.setattr(api_module, "OUTPUT_ROOT", tmp_path / "outputs")
     runtime = ModelRuntime(adapter_factory=FakeAdapter)
-    app = create_app(runtime)
+    app = create_app(runtime, SeedRuntime(adapter_factory=FakeSeedAdapter))
     with TestClient(app) as test_client:
         wait_for_state(runtime, "ready")
+        wait_for_seed_ready(test_client)
         yield test_client
 
 
@@ -106,29 +119,27 @@ def test_health_and_loaded_model_status(client: TestClient) -> None:
 def test_model_loading_status_returns_202_until_terminal_state() -> None:
     runtime = ModelRuntime(adapter_factory=FakeAdapter)
     runtime.start = lambda: None  # type: ignore[method-assign]
-    with TestClient(create_app(runtime)) as client:
+    runtime._load_done.set()
+    with TestClient(create_app(runtime, SeedRuntime(adapter_factory=FakeSeedAdapter))) as client:
         response = client.get("/api/model/status")
         assert response.status_code == 202
         assert response.json()["state"] == "loading"
 
 
-def test_seedvc_requires_activation_and_converts_audio(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_seedvc_loads_automatically_and_converts_audio(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(api_module, "INPUT_ROOT", tmp_path / "inputs")
+    monkeypatch.setattr(api_module, "SOURCE_ROOT", tmp_path / "inputs" / "sources")
+    monkeypatch.setattr(api_module, "SAMPLE_ROOT", tmp_path / "inputs" / "voices")
     monkeypatch.setattr(api_module, "OUTPUT_ROOT", tmp_path / "outputs")
     runtime = ModelRuntime(adapter_factory=FakeAdapter)
     seed = SeedRuntime(adapter_factory=FakeSeedAdapter)
     with TestClient(create_app(runtime, seed)) as client:
         wait_for_state(runtime, "ready")
-        assert client.get("/api/seedvc/status").json()["state"] == "inactive"
-        blocked = client.post("/api/seedvc/convert", files={
-            "source_audio": ("source.wav", make_seed_wav(), "audio/wav"),
-        }, data={"target_sample_id": "0" * 32})
-        assert blocked.status_code == 503
+        wait_for_seed_ready(client)
+        assert client.get("/api/seedvc/status").json()["state"] == "ready"
 
         sample = client.post("/api/seedvc/samples", files={"audio": ("target.wav", make_seed_wav(), "audio/wav")})
         assert sample.status_code == 201
-        activated = client.post("/api/seedvc/activate")
-        assert activated.status_code == 200
-        assert activated.json()["state"] == "ready"
         assert runtime.status()["state"] == "ready"
         converted = client.post("/api/seedvc/convert", data={"target_sample_id": sample.json()["id"]}, files={
             "source_audio": ("source.wav", make_seed_wav(), "audio/wav"),
@@ -138,13 +149,17 @@ def test_seedvc_requires_activation_and_converts_audio(tmp_path: Path, monkeypat
         assert result["sample_rate"] == 22_050
         assert client.get(result["audio_url"]).content.startswith(b"RIFF")
         assert client.get(result["download_url"]).status_code == 200
+        long_source = client.post("/api/seedvc/convert", data={"target_sample_id": sample.json()["id"]}, files={
+            "source_audio": ("long-source.wav", make_seed_wav(31.0), "audio/wav"),
+        })
+        assert long_source.status_code == 200, long_source.text
 
 
 def test_seedvc_rejects_bad_audio_before_inference(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(api_module, "OUTPUT_ROOT", tmp_path / "outputs")
     seed = SeedRuntime(adapter_factory=FakeSeedAdapter)
     with TestClient(create_app(ModelRuntime(adapter_factory=FakeAdapter), seed)) as client:
-        client.post("/api/seedvc/activate")
+        wait_for_seed_ready(client)
         sample = client.post("/api/seedvc/samples", files={"audio": ("target.wav", make_seed_wav(), "audio/wav")}).json()
         bad_type = client.post("/api/seedvc/convert", files={
             "source_audio": ("source.mp3", b"NOTMP3", "audio/mpeg"),
@@ -172,7 +187,7 @@ def test_seedvc_sample_library_stores_audio_outside_outputs(tmp_path: Path, monk
         assert not list((tmp_path / "outputs").glob("*.wav"))
 
 
-def test_seedvc_accepts_non_wav_multichannel_audio_and_persists_inputs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_seedvc_accepts_multichannel_wav_and_persists_inputs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(api_module, "INPUT_ROOT", tmp_path / "inputs")
     monkeypatch.setattr(api_module, "SOURCE_ROOT", tmp_path / "inputs" / "sources")
     monkeypatch.setattr(api_module, "SAMPLE_ROOT", tmp_path / "inputs" / "voices")
@@ -181,16 +196,16 @@ def test_seedvc_accepts_non_wav_multichannel_audio_and_persists_inputs(tmp_path:
         import soundfile as sf
 
         buffer = io.BytesIO()
-        sf.write(buffer, np.zeros((22_050, 4), dtype=np.float32), 22_050, format="FLAC")
-        flac = buffer.getvalue()
+        sf.write(buffer, np.zeros((22_050, 4), dtype=np.float32), 22_050, format="WAV")
+        wav = buffer.getvalue()
         sample = client.post("/api/seedvc/samples", files={
-            "audio": ("target.flac", flac, "audio/flac"),
+            "audio": ("target.wav", wav, "audio/wav"),
         })
         assert sample.status_code == 201, sample.text
         assert sample.json()["filename"] == "target.wav"
-        client.post("/api/seedvc/activate")
+        wait_for_seed_ready(client)
         converted = client.post("/api/seedvc/convert", data={"target_sample_id": sample.json()["id"]}, files={
-            "source_audio": ("source.flac", flac, "audio/flac"),
+            "source_audio": ("source.wav", wav, "audio/wav"),
         })
         assert converted.status_code == 200, converted.text
         assert len(list((tmp_path / "inputs" / "sources").glob("*.wav"))) == 1
@@ -280,7 +295,7 @@ def test_rejects_reference_larger_than_limit(client: TestClient) -> None:
 
 def test_model_load_error_is_visible_and_blocks_generation() -> None:
     runtime = ModelRuntime(adapter_factory=BrokenAdapter)
-    with TestClient(create_app(runtime)) as client:
+    with TestClient(create_app(runtime, SeedRuntime(adapter_factory=FakeSeedAdapter))) as client:
         wait_for_state(runtime, "error")
         status = client.get("/api/model/status").json()
         assert status["state"] == "error"

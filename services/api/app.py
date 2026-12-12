@@ -27,20 +27,10 @@ MAX_TEXT_LENGTH = 2_000
 MAX_REFERENCE_BYTES = 12 * 1024 * 1024
 MAX_SEED_AUDIO_BYTES = 40 * 1024 * 1024
 MIN_SEED_SECONDS = 1.0
-MAX_SEED_SECONDS = 30.0
-SUPPORTED_SEED_AUDIO = {".wav", ".flac", ".mp3", ".m4a", ".opus", ".ogg"}
+SUPPORTED_SEED_AUDIO = {".wav", ".mp3"}
 ALLOWED_AUDIO = {
     ".wav": {"audio/wav", "audio/x-wav", "audio/wave", "audio/vnd.wave"},
-    ".flac": {"audio/flac", "audio/x-flac"},
     ".mp3": {"audio/mpeg", "audio/mp3", "audio/x-mpeg"},
-    ".m4a": {"audio/mp4", "audio/m4a", "audio/x-m4a"},
-    ".opus": {"audio/opus", "audio/ogg", "audio/x-opus+ogg", "application/ogg"},
-    ".ogg": {"audio/ogg", "application/ogg", "audio/vorbis"},
-}
-ALLOWED_TTS_AUDIO = {
-    ".wav": ALLOWED_AUDIO[".wav"],
-    ".flac": ALLOWED_AUDIO[".flac"],
-    ".mp3": ALLOWED_AUDIO[".mp3"],
 }
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 INPUT_ROOT = Path(os.environ.get("VOICE_STUDIO_INPUT_DIR", PROJECT_ROOT / "inputs"))
@@ -213,23 +203,19 @@ class GenerateResponse(BaseModel):
     download_url: str
 
 
-def _audio_extension(upload: UploadFile, allowed_types: dict[str, set[str]] = ALLOWED_TTS_AUDIO) -> str:
+def _audio_extension(upload: UploadFile) -> str:
     suffix = Path(upload.filename or "").suffix.lower()
     content_type = (upload.content_type or "").lower().split(";", maxsplit=1)[0].strip()
     generic_type = content_type in {"", "application/octet-stream", "binary/octet-stream"}
-    if suffix not in allowed_types or (not generic_type and content_type not in allowed_types[suffix]):
-        raise HTTPException(status_code=415, detail="Obsługiwane formaty audio: WAV, FLAC, MP3, M4A, OPUS i OGG.")
+    if suffix not in ALLOWED_AUDIO or (not generic_type and content_type not in ALLOWED_AUDIO[suffix]):
+        raise HTTPException(status_code=415, detail="Obsługiwane formaty audio: WAV i MP3.")
     return suffix
 
 
 def _validate_audio_signature(data: bytes, suffix: str) -> None:
     valid = {
         ".wav": len(data) >= 12 and data[:4] == b"RIFF" and data[8:12] == b"WAVE",
-        ".flac": data.startswith(b"fLaC"),
         ".mp3": data.startswith(b"ID3") or (len(data) >= 2 and data[0] == 0xFF and data[1] & 0xE0 == 0xE0),
-        ".m4a": len(data) >= 12 and data[4:8] == b"ftyp",
-        ".opus": data.startswith(b"OggS") and b"OpusHead" in data[:256],
-        ".ogg": data.startswith(b"OggS") and b"OpusHead" not in data[:256],
     }[suffix]
     if not valid:
         raise HTTPException(status_code=415, detail="Rozszerzenie pliku nie zgadza się z zawartością audio.")
@@ -264,9 +250,19 @@ def create_app(runtime: ModelRuntime | None = None, seed_runtime: Any | None = N
         SAMPLE_ROOT.mkdir(parents=True, exist_ok=True)
         OUTPUT_ROOT.mkdir(parents=True, exist_ok=True)
         model_runtime.start()
+        seed_runtime.begin_loading()
+
+        async def load_seedvc_at_startup() -> None:
+            try:
+                await asyncio.to_thread(engine_manager.activate_seedvc)
+            except Exception:
+                logger.exception("Automatic Seed-VC initialization failed")
+
+        seed_load_task = asyncio.create_task(load_seedvc_at_startup())
         try:
             yield
         finally:
+            await seed_load_task
             await asyncio.to_thread(engine_manager.close)
 
     app = FastAPI(title="Voice Studio API", version="0.1.0", lifespan=lifespan)
@@ -308,14 +304,6 @@ def create_app(runtime: ModelRuntime | None = None, seed_runtime: Any | None = N
         status = seed_runtime.status()
         response.status_code = 202 if status["state"] in {"loading", "converting"} else 200
         return status
-
-    @app.post("/api/seedvc/activate", response_model=ModelStatusResponse)
-    async def activate_seedvc() -> dict[str, Any]:
-        try:
-            return await asyncio.to_thread(engine_manager.activate_seedvc)
-        except Exception as exc:
-            logger.exception("Seed-VC activation failed")
-            raise HTTPException(status_code=503, detail=str(exc)) from exc
 
     @app.post("/api/tts", response_model=GenerateResponse)
     async def generate_speech(
@@ -393,7 +381,7 @@ def create_app(runtime: ModelRuntime | None = None, seed_runtime: Any | None = N
         )
 
     async def save_seed_audio(upload: UploadFile, role: str, destination: Path) -> tuple[str, Path]:
-        suffix = _audio_extension(upload, ALLOWED_AUDIO)
+        suffix = _audio_extension(upload)
         data = await upload.read(MAX_SEED_AUDIO_BYTES + 1)
         if len(data) > MAX_SEED_AUDIO_BYTES:
             raise HTTPException(status_code=413, detail=f"{role}: plik może mieć maksymalnie 40 MB.")
@@ -431,8 +419,8 @@ def create_app(runtime: ModelRuntime | None = None, seed_runtime: Any | None = N
             except Exception as exc:
                 raise HTTPException(status_code=415, detail=f"{role}: nie można zdekodować tego pliku audio.") from exc
             # Compressed formats may report a few milliseconds of encoder padding.
-            if duration < MIN_SEED_SECONDS - 0.05 or duration > MAX_SEED_SECONDS + 0.05:
-                raise HTTPException(status_code=422, detail=f"{role}: nagranie musi trwać od 1 do 30 sekund (wykryto {duration:.2f} s).")
+            if duration < MIN_SEED_SECONDS - 0.05:
+                raise HTTPException(status_code=422, detail=f"{role}: nagranie musi trwać co najmniej 1 sekundę (wykryto {duration:.2f} s).")
 
             destination.mkdir(parents=True, exist_ok=True)
             audio_id = uuid.uuid4().hex

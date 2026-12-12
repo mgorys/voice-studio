@@ -33,7 +33,7 @@ Uruchom API i klienta web w dwóch oknach PowerShell:
 npm --prefix apps/web run dev
 ```
 
-Otwórz `http://127.0.0.1:5173`. VoxCPM2 ładuje się przy starcie API. W zakładce Seed-VC wybierz nagranie źródłowe i docelową próbkę, a następnie naciśnij **Przygotuj Seed-VC**. Oba modele pozostają załadowane przy przełączaniu zakładek; API szeregowo wykonuje inferencję na GPU. Seed-VC przyjmuje WAV, FLAC, MP3, M4A, OPUS i OGG o długości 1–30 s. Pliki głosowe trafiają do `inputs/voices`, nagrania źródłowe do `inputs/sources`, a wygenerowane wyniki do `outputs`.
+Otwórz `http://127.0.0.1:5173`. VoxCPM2 i Seed-VC ładują się automatycznie przy starcie API; najpierw ładuje się VoxCPM2, potem Seed-VC. Oba modele pozostają załadowane przy przełączaniu zakładek, a API szeregowo wykonuje inferencję na GPU. Seed-VC przyjmuje WAV i MP3 trwające co najmniej 1 s (limit rozmiaru: 40 MB, bez limitu czasu). Pliki głosowe trafiają do `inputs/voices`, nagrania źródłowe do `inputs/sources`, a wygenerowane wyniki do `outputs`.
 
 ## Sprawdzenia i diagnostyka
 

@@ -1,6 +1,6 @@
 # Voice Studio — klient webowy
 
-Interfejs React komunikuje się z lokalnym FastAPI na `http://127.0.0.1:8000`. Obsługuje TTS przez VoxCPM2, próbki głosu WAV/MP3/FLAC, nagranie z mikrofonu, status modelu oraz odtwarzanie i pobieranie wyniku. Seed-VC jest oznaczony jako przyszła funkcja.
+Interfejs React komunikuje się z lokalnym FastAPI na `http://127.0.0.1:8000`. Obsługuje TTS przez VoxCPM2, próbki głosu WAV/MP3, nagranie z mikrofonu, status modelu oraz odtwarzanie i pobieranie wyniku. Seed-VC przyjmuje WAV/MP3.
 
 ## Wymagania
 
