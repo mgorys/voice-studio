@@ -1,0 +1,30 @@
+.secondary-button {
+  min-height: 38px;
+  padding: 8px 12px;
+  border: 1px solid #dfe4dc;
+  border-radius: 5px;
+  background: #fff;
+  color: #526c59;
+  font-size: 11px;
+  cursor: pointer;
+}
+.secondary-button:hover:not(:disabled) { background: #f4f7f3; }
+.secondary-button:disabled { opacity: .55; cursor: not-allowed; }
+.seed-engine-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding-top: 8px;
+}
+.seed-engine-row .hint { flex: 1; }
+.conversion-actions { margin-top: 8px; }
+.conversion-form .field-group select { color: #38443a; }
+@media (max-width: 640px) {
+  .seed-engine-row { align-items: stretch; flex-direction: column; }
+  .conversion-actions { align-items: flex-start; gap: 12px; }
+  .conversion-actions .primary-button { align-self: stretch; }
+  .mode-tabs .tab { padding: 14px 10px; font-size: 11px; }
+  .work-card { padding: 24px 18px; }
+  .field-row { grid-template-columns: 1fr; gap: 16px; }
+}

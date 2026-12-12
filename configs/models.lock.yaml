@@ -1,0 +1,36 @@
+models:
+  voxcpm2:
+    repo_id: "openbmb/VoxCPM2"
+    revision: "7936080b41163874f38610f46f438e2c0757f9fd"
+    package: "voxcpm==2.0.3"
+    license: "Apache-2.0"
+  seed_vc:
+    source_repository: "https://github.com/Plachtaa/seed-vc.git"
+    source_revision: "51383efd921027683c89e5348211d93ff12ac2a8"
+    license: "GPL-3.0"
+    inference: "v1 offline speech VC; f0_condition=false; 22050 Hz"
+    python: "3.10"
+    torch: "2.4.0"
+    cuda: "12.4"
+    checkpoints:
+      seed_vc:
+        repo_id: "Plachta/Seed-VC"
+        revision: "257283f9f41585055e8f858fba4fd044e5caed6e"
+        files:
+          - "DiT_seed_v2_uvit_whisper_small_wavenet_bigvgan_pruned.pth"
+          - "config_dit_mel_seed_uvit_whisper_small_wavenet.yml"
+        license: "GPL-3.0"
+      whisper_small:
+        repo_id: "openai/whisper-small"
+        revision: "973afd24965f72e36ca33b3055d56a652f456b4d"
+        license: "Apache-2.0"
+      bigvgan:
+        repo_id: "nvidia/bigvgan_v2_22khz_80band_256x"
+        revision: "d7b6990ac772ed0ebd93f814912b0027629a7978"
+        license: "MIT"
+      campplus:
+        repo_id: "funasr/campplus"
+        revision: "e4b6ede7ce16997aff4ae69fbca1f0175e2afede"
+        files:
+          - "campplus_cn_common.bin"
+        license: "Apache-2.0"

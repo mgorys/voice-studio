@@ -1,0 +1,13 @@
+# Install into .venv-seedvc after installing the CUDA 12.4 PyTorch 2.4 wheels.
+numpy==1.26.4
+scipy==1.13.1
+librosa==0.10.2
+huggingface-hub==0.28.1
+munch==4.0.0
+einops==0.8.0
+descript-audio-codec==1.0.0
+gradio==5.23.0
+pydub==0.25.1
+transformers==4.46.3
+soundfile==0.12.1
+PyYAML==6.0.2

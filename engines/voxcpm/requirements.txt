@@ -1,0 +1,10 @@
+# Inference and model package versions are pinned. The model's own package
+# declares additional dependencies; pip resolves those from this pinned release.
+torch==2.8.0
+torchaudio==2.8.0
+torchcodec==0.7.0
+numpy==1.26.4
+voxcpm==2.0.3
+transformers==4.49.0
+huggingface-hub==0.34.4
+soundfile==0.13.1
