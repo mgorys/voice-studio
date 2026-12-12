@@ -9,7 +9,7 @@ if ($pythonVersion -ne "3.10") {
 }
 
 $lockContent = Get-Content -LiteralPath (Join-Path $repoRoot "configs\models.lock.yaml") -Raw -Encoding utf8
-$commitMatch = [regex]::Match($lockContent, '(?m)^    source_revision: "([0-9a-f]{40})"$')
+$commitMatch = [regex]::Match($lockContent, '(?m)^    source_revision: "([0-9a-f]{40})"\r?$')
 if (-not $commitMatch.Success) { throw "Brak przypiętego commita Seed-VC w configs/models.lock.yaml." }
 $seedCommit = $commitMatch.Groups[1].Value
 $seedRoot = if ($env:LOCALAPPDATA) {
