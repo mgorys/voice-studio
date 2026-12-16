@@ -10,7 +10,7 @@ FastAPI (127.0.0.1:8000)
     ├── /api/health
     ├── /api/model/status, /api/model/activate
     ├── /api/tts
-    ├── /api/seedvc/status, /api/seedvc/activate, /api/seedvc/convert
+    ├── /api/seedvc/status, /api/seedvc/convert
     └── /api/results/{id}/audio|download
        ├── VoxCPM2 adapter w procesie API, `.venv`
        └── Seed-VC worker w oddzielnym procesie, `.venv-seedvc`
@@ -20,7 +20,7 @@ Klient TypeScript w `apps/web/src/api.ts` jest jedyną granicą HTTP w UI. API w
 
 ## Silniki i pamięć GPU
 
-VoxCPM2 uruchamia się raz przy starcie API. Seed-VC jest osobnym procesem z własnym Pythonem/PyTorch; model ładuje się po kliknięciu **Przygotuj Seed-VC**, po zakończeniu początkowego ładowania VoxCPM2. Oba modele pozostają w pamięci, niezależnie od aktywnej zakładki. Manager serializuje inferencję, by silniki nie korzystały jednocześnie z GPU. Przy błędzie konwersji lub zamykaniu API proces Seed-VC jest zamykany.
+VoxCPM2 i Seed-VC ładują się automatycznie podczas startu API. Seed-VC działa w osobnym procesie z własnym Pythonem/PyTorch i rozpoczyna ładowanie po zakończeniu początkowego ładowania VoxCPM2. Oba modele pozostają w pamięci, niezależnie od aktywnej zakładki. Manager serializuje inferencję, by silniki nie korzystały jednocześnie z GPU. Błąd ładowania Seed-VC nie zatrzymuje API ani VoxCPM2; przy zamykaniu API proces Seed-VC jest zamykany.
 
 Statusy VoxCPM2 i Seed-VC są udostępniane osobnymi endpointami. API zwraca `202 Accepted` w czasie ładowania/konwersji i `200 OK` dla statusów końcowych. Web UI odpytuje status do pierwszej odpowiedzi `200`.
 
@@ -28,7 +28,7 @@ Statusy VoxCPM2 i Seed-VC są udostępniane osobnymi endpointami. API zwraca `20
 
 Projekt wykorzystuje oficjalny, zarchiwizowany kod `Plachtaa/seed-vc` z przypiętego commita `51383efd921027683c89e5348211d93ff12ac2a8`; kod jest pobierany poza Git. Worker używa upstream `app_vc.load_models()` i `app_vc.voice_conversion()` z wariantu offline speech VC, bez trenowania i bez transkrypcji. Checkpointy wraz z rewizjami znajdują się w `configs/models.lock.yaml`.
 
-API przyjmuje WAV, FLAC, MP3, M4A, OPUS i OGG o rozmiarze do 40 MB i długości 1–30 s (źródło i próbka). Dekoder upstream miksuje kanały i resampluje do 22,05 kHz. Referencja docelowa jest obcinana przez upstream do 25 s. Wynikiem jest mono PCM WAV 22,05 kHz. Nie kopiujemy źródła upstream do repo; w workerze pomijamy nieużywany strumieniowy podgląd MP3 i zapisujemy końcowy WAV.
+API przyjmuje WAV i MP3 o rozmiarze do 40 MB; wymaga minimum 1 s nagrania i nie nakłada limitu czasu. FFmpeg dekoduje pliki do mono PCM WAV 22,05 kHz przed zapisaniem w `inputs/voices` lub `inputs/sources`. Upstream dzieli długie nagrania źródłowe na części i obcina próbkę docelową do 25 s. Nie kopiujemy źródła upstream do repo; w workerze pomijamy nieużywany strumieniowy podgląd MP3 i zapisujemy końcowy WAV.
 
 ## Zależności i pamięć
 

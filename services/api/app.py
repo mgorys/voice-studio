@@ -42,9 +42,19 @@ def create_app(runtime: ModelRuntime | None = None, seed_runtime: Any | None = N
         SAMPLE_ROOT.mkdir(parents=True, exist_ok=True)
         OUTPUT_ROOT.mkdir(parents=True, exist_ok=True)
         model_runtime.start()
+        seed_runtime.begin_loading()
+
+        async def load_seedvc_at_startup() -> None:
+            try:
+                await asyncio.to_thread(engine_manager.activate_seedvc)
+            except Exception:
+                logger.exception("Automatic Seed-VC initialization failed")
+
+        seed_load_task = asyncio.create_task(load_seedvc_at_startup())
         try:
             yield
         finally:
+            await seed_load_task
             await asyncio.to_thread(engine_manager.close)
 
     app = FastAPI(title="Voice Studio API", version="0.1.0", lifespan=lifespan)

@@ -36,7 +36,7 @@ Uruchom lokalne API i web UI w osobnych oknach PowerShell z katalogu repozytoriu
 npm --prefix apps/web run dev
 ```
 
-Otwórz `http://127.0.0.1:5173`. W trybie Seed-VC kliknij **Przygotuj Seed-VC**; po zakończeniu początkowego ładowania VoxCPM2 API uruchomi osobny worker Seed-VC. Oba modele pozostają gotowe przy przełączaniu zakładek, a API kolejkuje inferencję. Lokalnie dodane próbki i nagrania są przechowywane w `inputs/voices` i `inputs/sources`; wyniki w `outputs`. Obsługiwane formaty wejściowe Seed-VC to WAV, FLAC, MP3, M4A, OPUS i OGG (1–30 s, maks. 40 MB).
+Otwórz `http://127.0.0.1:5173`. VoxCPM2 i Seed-VC ładują się automatycznie przy starcie API, kolejno, aby uniknąć nakładania się początkowego obciążenia GPU. Oba modele pozostają gotowe przy przełączaniu zakładek, a API kolejkuje inferencję. Lokalnie dodane próbki i nagrania są przechowywane w `inputs/voices` i `inputs/sources`; wyniki w `outputs`. Seed-VC przyjmuje WAV i MP3 trwające minimum 1 s. Limit rozmiaru wynosi 40 MB; nie ma limitu czasu. Pliki są konwertowane do mono 22,05 kHz WAV.
 
 ## Diagnostyka
 
@@ -54,7 +54,7 @@ Doctor sprawdza oba środowiska, PyTorch/CUDA, lokalne checkpointy i wolne miejs
 - **Brak checkpointów Seed-VC:** uruchom `scripts/download-seedvc.ps1`.
 - **Brak pamięci GPU:** oba modele pozostają załadowane niezależnie. Zamknij aplikacje korzystające z GPU lub uruchom ponownie API z wymaganym silnikiem; API zwraca czytelny błąd OOM.
 - **Seed-VC nie ładuje się:** uruchom `scripts/doctor.ps1` i sprawdź log worker-a w konsoli API. Uruchom ponownie `scripts/setup-seedvc.ps1`, jeśli PyTorch/CUDA są niekompletne.
-- **Nieobsługiwane audio:** Seed-VC przyjmuje WAV, FLAC, MP3, M4A, OPUS i OGG, 1–30 s, maks. 40 MB. Dekoder upstream miksuje kanały i resampluje wejście do mono 22,05 kHz; próbka docelowa jest obcinana przez upstream do 25 s.
+- **Nieobsługiwane audio:** Seed-VC przyjmuje WAV i MP3, minimum 1 s, maks. 40 MB. API dekoduje plik do mono 22,05 kHz WAV. Dłuższe nagrania źródłowe upstream przetwarza w częściach; próbka docelowa jest obcinana przez upstream do 25 s.
 - **API niedostępne w przeglądarce:** użyj adresu `http://127.0.0.1:5173` i upewnij się, że API działa na `127.0.0.1:8000`.
 
 Warunki licencji Seed-VC GPL-3.0 i konsekwencje publikacji/dystrybucji opisano w `THIRD_PARTY_NOTICES.md`.

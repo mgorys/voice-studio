@@ -1,4 +1,4 @@
-"""Coordinates exclusive ownership of the local GPU by the speech engines."""
+"""Coordinates local speech engines and serializes access to the GPU."""
 
 from __future__ import annotations
 
@@ -25,7 +25,7 @@ class SeedRuntime:
     def status(self) -> dict[str, Any]:
         with self._lock:
             messages = {
-                "inactive": "Seed-VC nie zajmuje GPU. Przygotuj silnik przed konwersją.",
+                "inactive": "Seed-VC nie został uruchomiony.",
                 "loading": "Ładuję Seed-VC na GPU. VoxCPM2 pozostaje załadowany.",
                 "ready": f"Seed-VC jest gotowy ({self._device or 'urządzenie nieznane'}).",
                 "converting": "Seed-VC zmienia barwę głosu, zachowując wykonanie źródła.",
@@ -37,6 +37,16 @@ class SeedRuntime:
                 "message": messages[self._state],
                 "error": self._error if self._state == "error" else None,
             }
+
+    def begin_loading(self) -> None:
+        with self._lock:
+            if self._state != "ready":
+                self._state, self._error = "loading", None
+
+    def fail_loading(self, exc: Exception) -> None:
+        with self._lock:
+            self._state = "error"
+            self._error = _seed_error_message(exc)
 
     def activate(self) -> dict[str, Any]:
         with self._lock:
@@ -61,7 +71,7 @@ class SeedRuntime:
     def convert(self, source: Path, target: Path, output: Path) -> int:
         with self._lock:
             if self._state != "ready" or self._adapter is None:
-                raise SeedVCError("Seed-VC nie jest gotowy. Przygotuj silnik przed konwersją.")
+                raise SeedVCError("Seed-VC nie jest gotowy. Sprawdź status ładowania silnika.")
             adapter = self._adapter
             self._state = "converting"
         try:
@@ -98,7 +108,7 @@ class SeedRuntime:
             adapter = self._adapter
             self._adapter = None
             self._state = "error"
-            self._error = "Konwersja została przerwana; ponowne użycie Seed-VC wymaga przygotowania silnika."
+            self._error = "Konwersja została przerwana. Uruchom ponownie API, aby ponownie załadować Seed-VC."
         if adapter is not None:
             try:
                 adapter.close(terminate=True)
@@ -110,7 +120,7 @@ class SeedRuntime:
 
     def status_unlocked(self) -> dict[str, Any]:
         messages = {
-            "inactive": "Seed-VC nie zajmuje GPU. Przygotuj silnik przed konwersją.",
+            "inactive": "Seed-VC nie został uruchomiony.",
             "loading": "Ładuję Seed-VC na GPU. VoxCPM2 pozostaje załadowany.",
             "ready": f"Seed-VC jest gotowy ({self._device or 'urządzenie nieznane'}).",
             "converting": "Seed-VC zmienia barwę głosu, zachowując wykonanie źródła.",
@@ -133,10 +143,15 @@ class EngineManager:
         with self._switch_lock:
             if self.seedvc.status()["state"] == "ready":
                 return self.seedvc.status()
-            # Let the initial VoxCPM load settle first to avoid overlapping two
-            # large model initializations. Both models stay resident afterwards.
-            self.voxcpm.wait_for_initial_load()
-            return self.seedvc.activate()
+            # Load both models automatically at startup, in sequence, and keep
+            # them resident afterwards.
+            self.seedvc.begin_loading()
+            try:
+                self.voxcpm.wait_for_initial_load()
+                return self.seedvc.activate()
+            except Exception as exc:
+                self.seedvc.fail_loading(exc)
+                raise
 
     def activate_voxcpm(self) -> dict[str, Any]:
         with self._switch_lock:
