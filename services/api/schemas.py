@@ -1,5 +1,5 @@
 from pydantic import BaseModel
-
+from pydantic import Field
 class HealthResponse(BaseModel):
     status: str
     service: str
@@ -18,3 +18,9 @@ class GenerateResponse(BaseModel):
     sample_rate: int
     audio_url: str
     download_url: str
+
+class ChatRequest(BaseModel):
+    question: str = Field(min_length=1, max_length=4000)
+
+class ChatResponse(BaseModel):
+    answer: str

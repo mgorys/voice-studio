@@ -27,6 +27,7 @@ from services.api.schemas import (
     ModelStatusResponse,
 )
 from services.api.routers.seedvc import create_seedvc_router
+from services.api.routers.chat import router as chat_router
 
 def create_app(runtime: ModelRuntime | None = None, seed_runtime: Any | None = None) -> FastAPI:
     model_runtime = runtime or ModelRuntime()
@@ -62,6 +63,7 @@ def create_app(runtime: ModelRuntime | None = None, seed_runtime: Any | None = N
     app.include_router(
         create_tts_router(model_runtime, engine_manager, OUTPUT_ROOT)
     )
+    app.include_router(chat_router)
     app.include_router(
         create_seedvc_router(
             seed_runtime=seed_runtime,
