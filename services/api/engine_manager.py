@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from engines.seed_vc.adapter import SeedVCAdapter, SeedVCError
-from services.api.app import ModelRuntime
+from services.api.model_runtime import ModelRuntime
 
 logger = logging.getLogger("voice_studio.engines")
 
